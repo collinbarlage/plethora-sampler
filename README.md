@@ -10,7 +10,21 @@ caches the results as WAV files, and plays them back instantly.
   phase-gradient heap integration, transient-preserving PV, PaulStretch, harmonic-percussive hybrid,
   Signalsmith Stretch, Bungee, SoundTouch, Rubber Band.
 
-Status: **one algorithm (WSOLA), full render-then-play workflow.**
+Status: **two algorithms, full render-then-play workflow.**
+
+| Algorithm | Family | Settings |
+|---|---|---|
+| WSOLA | Time-domain | Grain, Search |
+| Phase Vocoder | Frequency-domain | Window, Lock (0 % = classic phase vocoder, 100 % = Laroche–Dolson identity phase locking) |
+
+
+## Quickstart
+
+To rebuild for testing:
+
+```
+.\build.cmd -Preset release
+```
 
 ## How it works
 
@@ -41,7 +55,8 @@ stretch renders add up fast (37 notes, the longest at up to ×32).
 
 Implement `plethora::Algorithm` (`engine/include/plethora/Algorithm.h`) in `engine/src/algorithms/<id>/`,
 add it to `engine/src/Registry.cpp` and `engine/CMakeLists.txt`. Its `parameters()` become knobs in the UI
-automatically; bump `version()` whenever its output changes so old renders are not reused.
+automatically, and its `category()` picks the section of the algorithm menu it appears in
+(`Time-domain` or `Frequency-domain`; any other name adds a new section); bump `version()` whenever its output changes so old renders are not reused.
 
 ## Repository layout
 

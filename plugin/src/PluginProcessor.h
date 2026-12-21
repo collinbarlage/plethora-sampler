@@ -15,7 +15,7 @@ namespace ParamID
 /**
     Plethora Sampler.
 
-    Renders a sample into 37 notes (C2..C5) with the chosen algorithm, then plays
+    Renders a sample into 37..88 notes (default 49) with the chosen algorithm, then plays
     those renders as an instrument. Pitch mode: each key is a semitone, every note
     the same length. Stretch mode: every key the same pitch, each a different length.
 

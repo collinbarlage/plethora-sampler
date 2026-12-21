@@ -14,7 +14,8 @@
 struct RenderSet
 {
     plethora::Mode mode = plethora::Mode::pitchShift;
-    std::array<std::unique_ptr<juce::MemoryMappedAudioFormatReader>, plethora::numNotes> readers;
+    plethora::NoteRange range;
+    std::vector<std::unique_ptr<juce::MemoryMappedAudioFormatReader>> readers;   // one per note, range.lowest first
 };
 
 /**
@@ -26,12 +27,14 @@ struct RenderSet
             source.wav                      copy of the loaded sample
             pitch/<algorithm>-v<version>-<settings hash>/
                 manifest.json
-                048_C2.wav ... 084_C5.wav
+                048_C2.wav ... 084_C5.wav       (one file per note of the range)
             stretch/<algorithm>-v<version>-<settings hash>/
                 ...
 
-    A folder is "ready" when all 37 note files exist. Changing any setting points at
-    a different folder, so earlier renders stay usable when you switch back.
+    A folder is "ready" when every note of the current range has a file. Changing any
+    setting points at a different folder, so earlier renders stay usable when you switch
+    back. The note range is part of a stretch folder's settings (each key's stretch
+    depends on the range), but not a pitch folder's: a wider pitch range only adds notes.
 
     Everything here runs on the message thread, except the render jobs, which only
     touch their own Batch.
@@ -49,12 +52,14 @@ public:
     void setMode (plethora::Mode newMode);
     void setAlgorithm (const juce::String& algorithmId);
     void setSetting (const juce::String& settingId, float value);
+    void setNoteCount (int newCount);
     void startRender();
     void cancelRender();
     void purge();
     void openFolder() const;
 
     plethora::Mode getMode() const noexcept { return mode; }
+    plethora::NoteRange getNoteRange() const noexcept { return plethora::noteRange (noteCount); }
 
     /** Full UI state as a JSON-able var. */
     juce::var getState() const;
@@ -79,8 +84,8 @@ private:
         std::atomic<bool> cancelled { false };
         std::atomic<bool> anyFailed { false };
         std::atomic<int> remaining { 0 };
-        std::array<std::atomic<int>, plethora::numNotes> status {};
-        std::array<std::atomic<float>, plethora::numNotes> progress {};
+        std::array<std::atomic<int>, plethora::maxNoteCount> status {};
+        std::array<std::atomic<float>, plethora::maxNoteCount> progress {};
     };
 
     void timerCallback() override;
@@ -116,10 +121,11 @@ private:
     juce::String algorithmId;
     std::map<juce::String, plethora::Settings> algorithmSettings;   // by algorithm id
     std::map<juce::String, plethora::Settings> modeSettings;        // by mode id
+    int noteCount = plethora::defaultNoteCount;
 
     // Status
     std::shared_ptr<Batch> batch;
-    std::array<int, plethora::numNotes> noteStatus {};
+    std::array<int, plethora::maxNoteCount> noteStatus {};
     std::map<juce::String, int> readyCountByMode;
     juce::String loadedFolder;
     juce::int64 diskBytes = 0;

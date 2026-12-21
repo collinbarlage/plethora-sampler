@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 
 const W = 600;
 const H = 168;
+const SEGMENTS = 48; // vertical LED bars in the render progress meter
 
 const STATUS_TEXT = {
   empty: 'NO SAMPLE',
@@ -49,6 +50,7 @@ export default function Display({ state }) {
   const status = state?.status ?? 'empty';
   const sample = state?.sample;
   const progress = state?.progress ?? 0;
+  const litSegments = Math.floor(progress * SEGMENTS + 1e-6);
 
   return (
     <div className="display-bezel">
@@ -71,8 +73,12 @@ export default function Display({ state }) {
 
         {status === 'rendering' && (
           <div className="display-progress">
-            <div className="display-progress-fill" style={{ width: `${(progress * 100).toFixed(1)}%` }} />
-            <span>{(progress * 100).toFixed(0)}%</span>
+            <div className="progress-segments">
+              {Array.from({ length: SEGMENTS }, (_, i) => (
+                <span key={i} className={`seg ${i < litSegments ? 'seg-on' : i === litSegments ? 'seg-bleed' : ''}`} />
+              ))}
+            </div>
+            <span className="progress-pct">{(progress * 100).toFixed(0)}%</span>
           </div>
         )}
 

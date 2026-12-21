@@ -71,6 +71,9 @@ public:
     /** Display name, e.g. "WSOLA". */
     virtual std::string name() const = 0;
 
+    /** Family shown as a section in the UI's algorithm list: "Time-domain" or "Frequency-domain". */
+    virtual std::string category() const = 0;
+
     /** One-line description for the UI. */
     virtual std::string description() const = 0;
 

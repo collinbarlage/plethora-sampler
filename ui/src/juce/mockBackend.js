@@ -1,9 +1,25 @@
 // Browser-only stand-in for RenderManager (plugin/src/RenderManager.cpp).
 // Mirrors the shape of RenderManager::getState() and fakes render progress.
 
-const LOWEST = 48;
-const HIGHEST = 84;
 const ROOT = 60;
+const NOTE_COUNT_SPEC = { id: 'note_count', name: 'Range', unit: 'keys', min: 37, max: 88, default: 49, step: 1, log: false };
+
+// Same as plethora::noteRange (engine/src/Common.cpp).
+function noteRange(count) {
+  let extra = Math.min(88, Math.max(37, Math.round(count))) - 37;
+  const take = (limit) => { const n = Math.min(extra, limit); extra -= n; return n; };
+  let lowest = 48;
+  let highest = 84;
+  lowest -= take(12);
+  highest += take(12);
+  const to76 = take(15);
+  highest += Math.floor(to76 / 2);
+  lowest -= to76 - Math.floor(to76 / 2);
+  const to88 = take(12);
+  highest += Math.min(5, Math.floor(to88 / 2));
+  lowest -= to88 - Math.min(5, Math.floor(to88 / 2));
+  return { lowest, highest };
+}
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = (n) => NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 2);
 
@@ -11,12 +27,25 @@ const ALGORITHMS = [
   {
     id: 'wsola',
     name: 'WSOLA',
+    category: 'Time-domain',
     description: 'Grain overlap-add with waveform matching. Grainy, stuttery at extreme settings.',
     licence: 'AGPL-3.0-only',
     version: 1,
     params: [
       { id: 'window_ms', name: 'Grain', unit: 'ms', min: 5, max: 200, default: 40, step: 0.1, log: true },
       { id: 'tolerance_ms', name: 'Search', unit: 'ms', min: 0, max: 40, default: 10, step: 0.1, log: false },
+    ],
+  },
+  {
+    id: 'phase_vocoder',
+    name: 'Phase Vocoder',
+    category: 'Frequency-domain',
+    description: 'FFT resynthesis. Smooth, smeared stretches; Lock holds partials together (less phasey).',
+    licence: 'AGPL-3.0-only',
+    version: 1,
+    params: [
+      { id: 'window_ms', name: 'Window', unit: 'ms', min: 10, max: 250, default: 80, step: 0.1, log: true },
+      { id: 'phase_lock', name: 'Lock', unit: '%', min: 0, max: 100, default: 100, step: 1, log: false },
     ],
   },
 ];
@@ -37,24 +66,33 @@ export function createMockBackend() {
     sample: null,
     mode: 'pitch',
     algorithm: 'wsola',
-    algorithmSettings: { wsola: defaults(ALGORITHMS[0].params) },
+    algorithmSettings: Object.fromEntries(ALGORITHMS.map((a) => [a.id, defaults(a.params)])),
     modeSettings: { pitch: {}, stretch: defaults(MODE_PARAMS.stretch) },
+    noteCount: NOTE_COUNT_SPEC.default,
     // rendered[key] = Set of notes, key = mode + settings
     rendered: {},
     rendering: null, // { key, queue, progress: Map }
     error: '',
   };
 
+  // Like the plugin: the range is part of a stretch render's settings, not a pitch render's.
   const key = (mode = s.mode) =>
-    JSON.stringify([mode, s.algorithm, s.algorithmSettings[s.algorithm], s.modeSettings[mode]]);
+    JSON.stringify([mode, s.algorithm, s.algorithmSettings[s.algorithm], s.modeSettings[mode],
+                    mode === 'stretch' ? s.noteCount : null]);
+
+  const readyIn = (mode) => {
+    const done = s.rendered[key(mode)] ?? new Set();
+    return targets(mode).filter((t) => done.has(t.note)).length;
+  };
 
   const targets = (mode = s.mode) => {
     const ms = s.modeSettings.stretch;
     const longest = ms.max_stretch;
     const shortest = Math.min(ms.min_stretch, longest);
+    const { lowest, highest } = noteRange(s.noteCount);
     const list = [];
-    for (let n = LOWEST; n <= HIGHEST; n++) {
-      const pos = (n - LOWEST) / (HIGHEST - LOWEST);
+    for (let n = lowest; n <= highest; n++) {
+      const pos = (n - lowest) / (highest - lowest);
       list.push({
         note: n,
         semitones: mode === 'pitch' ? n - ROOT : 0,
@@ -100,15 +138,14 @@ export function createMockBackend() {
       modeParams: MODE_PARAMS[s.mode],
       modeSettings: s.modeSettings[s.mode],
       notes,
-      modeReady: {
-        pitch: (s.rendered[key('pitch')] ?? new Set()).size,
-        stretch: (s.rendered[key('stretch')] ?? new Set()).size,
-      },
+      modeReady: { pitch: readyIn('pitch'), stretch: readyIn('stretch') },
       status: !s.sample ? 'empty' : r ? 'rendering' : readyCount === notes.length ? 'ready' : 'needsRender',
       progress: notes.reduce((a, n) => a + n.progress, 0) / notes.length,
       readyCount,
       totalNotes: notes.length,
       rootNote: ROOT,
+      noteCount: s.noteCount,
+      noteCountSpec: NOTE_COUNT_SPEC,
       estimateBytes: est,
       diskBytes,
       folder: 'Documents\\Plethora Sampler\\Renders\\demo-loop\\' + s.mode,
@@ -163,6 +200,7 @@ export function createMockBackend() {
       if (id in s.algorithmSettings[s.algorithm]) s.algorithmSettings[s.algorithm][id] = value;
       else s.modeSettings[s.mode][id] = value;
     },
+    setNoteCount: (n) => { cancel(); s.noteCount = Math.min(88, Math.max(37, Math.round(n))); },
     render,
     cancelRender: cancel,
     purge: () => { cancel(); s.rendered = {}; },

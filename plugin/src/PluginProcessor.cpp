@@ -148,10 +148,13 @@ void PlethoraProcessor::handleMidi (const juce::MidiMessage& message)
 
 void PlethoraProcessor::startVoice (int note, float velocity)
 {
-    if (note < lowestNote || note > highestNote || renderSet == nullptr)
+    if (renderSet == nullptr || ! renderSet->range.contains (note))
         return;
 
-    const auto index = (size_t) (note - lowestNote);
+    const auto index = (size_t) (note - renderSet->range.lowest);
+    if (index >= renderSet->readers.size())
+        return;
+
     auto* reader = renderSet->readers[index].get();
     if (reader == nullptr)
         return;

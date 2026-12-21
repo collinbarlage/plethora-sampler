@@ -5,6 +5,8 @@ add_library(plethora_engine STATIC
     src/Common.cpp
     src/Registry.cpp
     src/Resampler.cpp
+    src/dsp/Fft.cpp
+    src/algorithms/phasevocoder/PhaseVocoder.cpp
     src/algorithms/wsola/Wsola.cpp)
 
 add_library(plethora::engine ALIAS plethora_engine)

@@ -13,8 +13,7 @@ function describe(note, mode) {
 }
 
 /**
- * 37-key strip (C2..C5). Each key shows whether its render is missing, queued,
- * rendering (with progress) or ready, and lights while it is playing.
+ * Key strip for the current note range (37..88 keys). Keys press in while playing; hover a key for its render status.
  * Click a key to audition it.
  */
 export default function Keyboard({ notes, activeNotes, mode, rootNote }) {
@@ -36,7 +35,9 @@ export default function Keyboard({ notes, activeNotes, mode, rootNote }) {
   let whiteIndex = 0;
   const keys = notes.map((n) => {
     const isBlack = BLACK.has(n.note % 12);
-    const left = isBlack ? whiteIndex * whiteW - whiteW * 0.3 : whiteIndex * whiteW;
+    // A range can start or end on a black key: keep those inside the strip.
+    const width = isBlack ? whiteW * 0.6 : whiteW;
+    const left = Math.min(WIDTH - width, Math.max(0, isBlack ? whiteIndex * whiteW - whiteW * 0.3 : whiteIndex * whiteW));
     if (!isBlack) whiteIndex++;
 
     return (
@@ -46,16 +47,13 @@ export default function Keyboard({ notes, activeNotes, mode, rootNote }) {
           'key', isBlack ? 'key-black' : 'key-white', `key-${n.status}`,
           active.has(n.note) ? 'key-active' : '', n.note === rootNote && mode === 'pitch' ? 'key-root' : '',
         ].join(' ')}
-        style={{ left, width: isBlack ? whiteW * 0.6 : whiteW }}
+        style={{ left, width }}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); press(n.note); }}
         onPointerUp={release}
         onPointerCancel={release}
         onPointerEnter={() => setHover(n)}
         onPointerLeave={() => setHover((h) => (h === n ? null : h))}
       >
-        <span className="key-led">
-          <span className="key-led-fill" style={{ width: `${(n.progress * 100).toFixed(0)}%` }} />
-        </span>
         {!isBlack && n.note % 12 === 0 && <span className="key-label">{n.name}</span>}
       </div>
     );

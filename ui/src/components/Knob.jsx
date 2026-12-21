@@ -58,6 +58,8 @@ export function KnobControl({
     if (!Number.isNaN(value)) onTypeValue?.(value);
   };
 
+  // LEDs 0..lastLit are on; the next one catches a little spill from its neighbour.
+  const lastLit = Math.floor(normalised * (ledCount - 1) + 1e-6);
   const leds = Array.from({ length: ledCount }, (_, i) => {
     const t = i / (ledCount - 1);
     const a = ((-SWEEP / 2 + t * SWEEP - 90) * Math.PI) / 180;
@@ -67,7 +69,7 @@ export function KnobControl({
         cx={100 + Math.cos(a) * 92}
         cy={100 + Math.sin(a) * 92}
         r={size >= 120 ? 3.2 : 4.2}
-        className={t <= normalised + 1e-6 ? 'led led-on' : 'led'}
+        className={i <= lastLit ? 'led led-on' : i === lastLit + 1 ? 'led led-bleed' : 'led'}
       />
     );
   });

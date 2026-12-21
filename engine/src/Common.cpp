@@ -30,15 +30,38 @@ std::vector<ParamSpec> modeParameters (Mode mode)
     return {};
 }
 
-std::vector<NoteTarget> noteTargets (Mode mode, const Settings& modeSettings)
+NoteRange noteRange (int noteCount)
+{
+    // Grow from the 37-key range (48..84) in the order real keyboards do:
+    // down to C (49 keys), up to C (61), then out on both sides to 76 and 88.
+    auto extra = std::clamp (noteCount, minNoteCount, maxNoteCount) - minNoteCount;
+    NoteRange r { 48, 84 };
+
+    const auto take = [&extra] (int limit) { const auto n = std::min (extra, limit); extra -= n; return n; };
+
+    r.lowest  -= take (12);                       // 49: 36..84
+    r.highest += take (12);                       // 61: 36..96
+
+    const auto to76 = take (15);                  // 76: 28..103
+    r.highest += to76 / 2;
+    r.lowest  -= to76 - to76 / 2;
+
+    const auto to88 = take (12);                  // 88: 21..108
+    r.highest += std::min (5, to88 / 2);
+    r.lowest  -= to88 - std::min (5, to88 / 2);
+
+    return r;
+}
+
+std::vector<NoteTarget> noteTargets (Mode mode, const Settings& modeSettings, NoteRange range)
 {
     std::vector<NoteTarget> targets;
-    targets.reserve (numNotes);
+    targets.reserve ((size_t) range.count());
 
     const auto longest  = (double) settingValue (modeSettings, maxStretchSpec);
     const auto shortest = std::min ((double) settingValue (modeSettings, minStretchSpec), longest);
 
-    for (int note = lowestNote; note <= highestNote; ++note)
+    for (int note = range.lowest; note <= range.highest; ++note)
     {
         NoteTarget t;
         t.note = note;
@@ -49,7 +72,7 @@ std::vector<NoteTarget> noteTargets (Mode mode, const Settings& modeSettings)
         }
         else
         {
-            const auto position = (double) (note - lowestNote) / (double) (numNotes - 1);   // 0 = lowest key
+            const auto position = (double) (note - range.lowest) / (double) (range.count() - 1);   // 0 = lowest key
             t.stretch = longest * std::pow (shortest / longest, position);
         }
 

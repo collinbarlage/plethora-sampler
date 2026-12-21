@@ -1,5 +1,6 @@
 // End-to-end check of the render pipeline without a DAW or UI:
-// load -> render pitch -> verify -> render stretch -> verify -> restore state -> purge.
+// load -> render pitch -> verify -> render stretch -> verify -> same with the phase vocoder
+// -> restore state -> purge.
 //
 //   plethora-selftest [work folder]
 //
@@ -55,6 +56,15 @@ namespace
         return crossings / 2.0 / ((length / 2.0) / reader.sampleRate);
     }
 
+    // RMS over the middle half of the file (the test sine has RMS 0.5 / sqrt 2).
+    double middleRms (juce::AudioFormatReader& reader)
+    {
+        const auto length = (int) reader.lengthInSamples;
+        juce::AudioBuffer<float> buffer (1, length);
+        reader.read (&buffer, 0, length, 0, true, false);
+        return buffer.getRMSLevel (0, length / 4, length / 2);
+    }
+
     bool waitFor (RenderManager& manager, const juce::String& status, int timeoutMs)
     {
         const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
@@ -103,11 +113,11 @@ int main (int argc, char* argv[])
         bool lengthsOk = true;
         for (auto& r : installed->readers)
             lengthsOk &= r != nullptr && r->lengthInSamples == (juce::int64) (sr * seconds);
-        check (lengthsOk, "all 37 pitch notes have the source length");
+        check (lengthsOk && (int) installed->readers.size() == defaultNoteCount, "all pitch notes have the source length");
 
-        const auto f60 = estimateFrequency (*installed->readers[(size_t) (60 - lowestNote)]);
-        const auto f72 = estimateFrequency (*installed->readers[(size_t) (72 - lowestNote)]);
-        const auto f48 = estimateFrequency (*installed->readers[(size_t) (48 - lowestNote)]);
+        const auto f60 = estimateFrequency (*installed->readers[(size_t) (60 - installed->range.lowest)]);
+        const auto f72 = estimateFrequency (*installed->readers[(size_t) (72 - installed->range.lowest)]);
+        const auto f48 = estimateFrequency (*installed->readers[(size_t) (48 - installed->range.lowest)]);
         std::cout << "        C3 " << f60 << " Hz, C4 " << f72 << " Hz, C2 " << f48 << " Hz" << std::endl;
         check (std::abs (f60 - freq) < 3.0, "C3 keeps the original pitch");
         check (std::abs (f72 - 2 * freq) < 6.0, "C4 is an octave up");
@@ -127,13 +137,62 @@ int main (int argc, char* argv[])
     {
         const auto longest  = installed->readers.front()->lengthInSamples;
         const auto shortest = installed->readers.back()->lengthInSamples;
-        std::cout << "        C2 " << longest / sr << " s, C5 " << shortest / sr << " s" << std::endl;
+        std::cout << "        lowest " << longest / sr << " s, highest " << shortest / sr << " s" << std::endl;
         check (std::abs ((double) longest - 4.0 * sr * seconds) < 2.0, "lowest key is 4x long");
         check (std::abs ((double) shortest - 1.0 * sr * seconds) < 2.0, "highest key is 1x long");
 
         const auto fLow = estimateFrequency (*installed->readers.front());
-        std::cout << "        C2 pitch " << fLow << " Hz" << std::endl;
+        std::cout << "        lowest key pitch " << fLow << " Hz" << std::endl;
         check (std::abs (fLow - freq) < 3.0, "stretched note keeps the original pitch");
+    }
+
+    // --- phase vocoder -----------------------------------------------------
+    std::cout << "Phase vocoder" << std::endl;
+    const auto sineRms = 0.5 / std::sqrt (2.0);
+    manager->setAlgorithm ("phase_vocoder");
+    check (manager->getState()["algorithm"].toString() == "phase_vocoder", "algorithm selected");
+    check (manager->getState()["status"].toString() == "needsRender", "a new algorithm needs a render");
+
+    manager->setMode (Mode::pitchShift);
+    const auto t1 = juce::Time::getMillisecondCounterHiRes();
+    manager->startRender();
+    check (waitFor (*manager, "ready", 120000), "pitch render finishes");
+    std::cout << "        (" << juce::String ((juce::Time::getMillisecondCounterHiRes() - t1) / 1000.0, 2) << " s)" << std::endl;
+
+    if (installed != nullptr)
+    {
+        bool lengthsOk = true;
+        for (auto& r : installed->readers)
+            lengthsOk &= r != nullptr && r->lengthInSamples == (juce::int64) (sr * seconds);
+        check (lengthsOk, "all pitch notes have the source length");
+
+        const auto f72 = estimateFrequency (*installed->readers[(size_t) (72 - installed->range.lowest)]);
+        const auto f48 = estimateFrequency (*installed->readers[(size_t) (48 - installed->range.lowest)]);
+        const auto level = middleRms (*installed->readers[(size_t) (67 - installed->range.lowest)]);
+        std::cout << "        C4 " << f72 << " Hz, C2 " << f48 << " Hz, G3 RMS " << level << std::endl;
+        check (std::abs (f72 - 2 * freq) < 6.0, "C4 is an octave up");
+        check (std::abs (f48 - freq / 2) < 3.0, "C2 is an octave down");
+        check (std::abs (level - sineRms) < 0.15 * sineRms, "pitched note keeps its level");
+    }
+
+    // Lock 0 = the classic, unlocked vocoder; check it too, then go back to the default.
+    manager->setMode (Mode::timeStretch);
+    for (const auto lock : { 0.0f, 100.0f })
+    {
+        manager->setSetting ("phase_lock", lock);
+        manager->startRender();
+        check (waitFor (*manager, "ready", 120000), "stretch render finishes, lock " + juce::String (lock) + " %");
+
+        if (installed != nullptr)
+        {
+            const auto longest = installed->readers.front()->lengthInSamples;
+            const auto fLow = estimateFrequency (*installed->readers.front());
+            const auto level = middleRms (*installed->readers.front());
+            std::cout << "        lowest " << longest / sr << " s, " << fLow << " Hz, RMS " << level << std::endl;
+            check (std::abs ((double) longest - 4.0 * sr * seconds) < 2.0, "lowest key is 4x long");
+            check (std::abs (fLow - freq) < 3.0, "stretched note keeps the original pitch");
+            check (std::abs (level - sineRms) < 0.15 * sineRms, "stretched note keeps its level");
+        }
     }
 
     // --- state restore (cache hit) -----------------------------------------
@@ -147,6 +206,7 @@ int main (int argc, char* argv[])
     manager->restoreState (saved);
     check (manager->getState()["status"].toString() == "ready", "restored session is ready without re-rendering");
     check (manager->getState()["mode"].toString() == "stretch", "mode restored");
+    check (manager->getState()["algorithm"].toString() == "phase_vocoder", "algorithm restored");
     check (installed != nullptr, "restored render set installed");
 
     // --- purge ---------------------------------------------------------------

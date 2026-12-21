@@ -71,20 +71,75 @@ function PurgeButton({ disabled }) {
   );
 }
 
+// Sections of the algorithm list, in this order; any other category is listed after them.
+const CATEGORY_ORDER = ['Time-domain', 'Frequency-domain'];
+
+function groupAlgorithms(list) {
+  const categories = [...CATEGORY_ORDER, ...new Set(list.map((a) => a.category).filter((c) => !CATEGORY_ORDER.includes(c)))];
+  return categories
+    .map((category) => ({ category, items: list.filter((a) => a.category === category) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/** LCD that opens a list of algorithms grouped by category; ◀ ▶ step through the same order. */
 function AlgorithmSelector({ state, disabled }) {
-  const list = state.algorithms;
-  const index = Math.max(0, list.findIndex((a) => a.id === state.algorithm));
-  const current = list[index];
-  const step = (d) => call('setAlgorithm', list[(index + d + list.length) % list.length].id);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  const groups = groupAlgorithms(state.algorithms);
+  const ordered = groups.flatMap((g) => g.items);
+  const index = Math.max(0, ordered.findIndex((a) => a.id === state.algorithm));
+  const current = ordered[index];
+
+  const choose = (id) => {
+    setOpen(false);
+    if (id !== state.algorithm) call('setAlgorithm', id);
+  };
+  const step = (d) => choose(ordered[(index + d + ordered.length) % ordered.length].id);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointer = (e) => { if (!rootRef.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 
   return (
-    <div className="algo-selector">
-      <button className="nudge" disabled={disabled || list.length < 2} onClick={() => step(-1)}>◀</button>
-      <div className="algo-lcd">
-        <div className="algo-name">{current.name}</div>
-        <div className="algo-meta">{index + 1}/{list.length} · v{current.version} · {current.licence}</div>
-      </div>
-      <button className="nudge" disabled={disabled || list.length < 2} onClick={() => step(1)}>▶</button>
+    <div className="algo-selector" ref={rootRef}>
+      <button className="nudge" disabled={disabled || ordered.length < 2} onClick={() => step(-1)}>◀</button>
+      <button className={`algo-lcd ${open ? 'algo-lcd-open' : ''}`} disabled={disabled}
+              onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}>
+        <span className="algo-name">{current.name}</span>
+        <span className="algo-meta">{current.category} · v{current.version} · {current.licence}</span>
+        <span className="algo-caret">{open ? '▴' : '▾'}</span>
+      </button>
+      <button className="nudge" disabled={disabled || ordered.length < 2} onClick={() => step(1)}>▶</button>
+
+      {open && (
+        <div className="algo-menu" role="listbox">
+          {groups.map((g) => (
+            <div key={g.category} className="algo-group">
+              <div className="silkscreen algo-group-title">{g.category}</div>
+              {g.items.map((a) => (
+                <button key={a.id} role="option" aria-selected={a.id === state.algorithm}
+                        className={`algo-option ${a.id === state.algorithm ? 'selected' : ''}`}
+                        onClick={() => choose(a.id)}>
+                  <span className={`mode-led ${a.id === state.algorithm ? 'on' : ''}`} />
+                  <span className="algo-option-name">{a.name}</span>
+                  <span className="algo-option-desc">{a.description}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -111,12 +166,22 @@ export default function App() {
             <span className="brand-name">PLETHORA</span>
             <span className="silkscreen brand-sub">TIME / PITCH SAMPLER</span>
           </div>
-          <div className="power">
-            <span className={`power-led ${state.status === 'ready' ? 'on' : rendering ? 'busy' : ''}`} />
-            <span className="silkscreen">
-              {state.status === 'ready' ? 'PLAYABLE' : rendering ? 'RENDERING' : 'NOT PLAYABLE'}
-            </span>
+          <div className="header-right">
             {!inPlugin && <span className="silkscreen preview-tag">BROWSER PREVIEW</span>}
+            <div className="mode-buttons">
+              {['pitch', 'stretch'].map((m) => {
+                const selected = state.mode === m;
+                return (
+                  <button key={m} className={`pad mode-pad ${selected ? 'pressed' : ''}`}
+                          disabled={rendering} onClick={() => call('setMode', m)}
+                          title={`${state.modeReady?.[m] ?? 0}/${state.totalNotes} notes rendered`}>
+                    <span className={`mode-led ${selected ? 'on' : ''}`} />
+                    {m === 'pitch' ? 'PITCH' : 'STRETCH'}
+                    <span className="mode-count">{state.modeReady?.[m] ?? 0}/{state.totalNotes}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </header>
 
@@ -125,48 +190,39 @@ export default function App() {
 
           <div className="section sample-section">
             <div className="silkscreen section-title">SAMPLE</div>
-            <div className="pad-grid">
-              <button className="pad pad-small" disabled={rendering} onClick={() => call('loadSample')}>LOAD</button>
-              {rendering ? (
-                <button className="pad pad-small lit" onClick={() => call('cancelRender')}>CANCEL</button>
-              ) : (
-                <button
-                  className={`pad pad-small ${state.status === 'needsRender' ? 'lit' : ''}`}
-                  disabled={!hasSample || state.status === 'ready'}
-                  onClick={() => call('render')}
-                >
-                  RENDER
+            <div className="sample-controls">
+              <div className="pad-grid">
+                <button className="pad pad-small" disabled={rendering} onClick={() => call('loadSample')}>LOAD</button>
+                {rendering ? (
+                  <button className="pad pad-small led-pad" onClick={() => call('cancelRender')}>
+                    <span className="mode-led on" />CANCEL
+                  </button>
+                ) : (
+                  <button
+                    className="pad pad-small led-pad"
+                    disabled={!hasSample || state.status === 'ready'}
+                    onClick={() => call('render')}
+                  >
+                    <span className={`mode-led ${state.status === 'needsRender' ? 'on blink' : ''}`} />RENDER
+                  </button>
+                )}
+                <button className="pad pad-small" disabled={!hasSample} onClick={() => call('openFolder')}
+                        title={state.folder}>
+                  FOLDER
                 </button>
-              )}
-              <button className="pad pad-small" disabled={!hasSample} onClick={() => call('openFolder')}
-                      title={state.folder}>
-                FOLDER
-              </button>
-              <PurgeButton disabled={!hasSample || rendering || !state.diskBytes} />
+                <PurgeButton disabled={!hasSample || rendering || !state.diskBytes} />
+              </div>
+              <div className="sample-info lcd-text">
+                <div><span>THIS RENDER</span><span>{hasSample ? '≈ ' + formatBytes(state.estimateBytes) : '—'}</span></div>
+                <div><span>ON DISK</span><span>{hasSample ? formatBytes(state.diskBytes) : '—'}</span></div>
+              </div>
             </div>
-            <div className="sample-info lcd-text">
-              <div><span>THIS RENDER</span><span>{hasSample ? '≈ ' + formatBytes(state.estimateBytes) : '—'}</span></div>
-              <div><span>ON DISK</span><span>{hasSample ? formatBytes(state.diskBytes) : '—'}</span></div>
-            </div>
+            <SettingKnob spec={state.noteCountSpec} value={state.noteCount} size={84} disabled={rendering}
+                         onCommit={(_, value) => call('setNoteCount', value)} />
           </div>
         </section>
 
         <section className="row controls-row">
-          <div className="section mode-section">
-            <div className="silkscreen section-title">MODE</div>
-            {['pitch', 'stretch'].map((m) => {
-              const ready = state.modeReady?.[m] ?? 0;
-              return (
-                <button key={m} className={`pad mode-pad ${state.mode === m ? 'lit' : ''}`}
-                        disabled={rendering} onClick={() => call('setMode', m)}>
-                  <span className={`mode-led ${ready === state.totalNotes ? 'ready' : ready > 0 ? 'partial' : ''}`} />
-                  {m === 'pitch' ? 'PITCH' : 'STRETCH'}
-                  <span className="mode-count">{ready}/{state.totalNotes}</span>
-                </button>
-              );
-            })}
-          </div>
-
           <div className="section algo-section">
             <div className="silkscreen section-title">ALGORITHM</div>
             <AlgorithmSelector state={state} disabled={rendering} />
@@ -196,7 +252,7 @@ export default function App() {
 
         <section className="section keyboard-section">
           <div className="silkscreen section-title">
-            KEYS · C2–C5 · {state.status === 'ready' ? 'READY TO PLAY' : 'RENDER TO PLAY'}
+            KEYS · {state.notes[0]?.name}–{state.notes[state.notes.length - 1]?.name} · {state.status === 'ready' ? 'READY TO PLAY' : 'RENDER TO PLAY'}
           </div>
           <Keyboard notes={state.notes} activeNotes={activeNotes} mode={state.mode} rootNote={state.rootNote} />
         </section>

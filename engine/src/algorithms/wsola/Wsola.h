@@ -22,6 +22,7 @@ class Wsola final : public Algorithm
 public:
     std::string id() const override          { return "wsola"; }
     std::string name() const override        { return "WSOLA"; }
+    std::string category() const override    { return "Time-domain"; }
     std::string description() const override { return "Grain overlap-add with waveform matching. Grainy, stuttery at extreme settings."; }
     int version() const override             { return 1; }
     std::string licence() const override     { return "AGPL-3.0-only"; }

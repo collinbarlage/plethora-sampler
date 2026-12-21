@@ -266,6 +266,18 @@ void RenderManager::setSetting (const juce::String& settingId, float value)
     }
 }
 
+void RenderManager::setNoteCount (int newCount)
+{
+    newCount = juce::jlimit (minNoteCount, maxNoteCount, newCount);
+
+    if (newCount == noteCount)
+        return;
+
+    cancelRender();
+    noteCount = newCount;
+    refresh();
+}
+
 //==============================================================================
 void RenderManager::startRender()
 {
@@ -282,7 +294,7 @@ void RenderManager::startRender()
     newBatch->folder = folder;
 
     const auto algorithm = currentAlgorithm();
-    const auto targets = noteTargets (mode, modeSettingsFor (mode));
+    const auto targets = noteTargets (mode, modeSettingsFor (mode), getNoteRange());
     const auto settings = algorithmSettingsFor (algorithmId);
 
     // Count first so `remaining` is right before any job can finish.
@@ -427,9 +439,10 @@ void RenderManager::refresh()
     }
 
     const auto folder = folderFor (mode);
+    const auto range = getNoteRange();
 
-    for (int i = 0; i < numNotes; ++i)
-        noteStatus[(size_t) i] = noteFile (folder, lowestNote + i).existsAsFile() ? ready : missing;
+    for (int i = 0; i < range.count(); ++i)
+        noteStatus[(size_t) i] = noteFile (folder, range.lowest + i).existsAsFile() ? ready : missing;
 
     for (const auto m : { Mode::pitchShift, Mode::timeStretch })
         readyCountByMode[modeId (m)] = countReadyNotes (folderFor (m));
@@ -438,7 +451,7 @@ void RenderManager::refresh()
         for (const auto& f : sampleFolder.getChildFile (name).findChildFiles (juce::File::findFiles, true, "*.wav"))
             diskBytes += f.getSize();
 
-    const auto complete = readyCountByMode[modeId (mode)] == numNotes;
+    const auto complete = readyCountByMode[modeId (mode)] == range.count();
 
     if (complete && loadedFolder != folder.getFullPathName())
         loadRenderSet (folder);
@@ -450,21 +463,22 @@ void RenderManager::loadRenderSet (const juce::File& folder)
 {
     auto set = std::make_unique<RenderSet>();
     set->mode = mode;
+    set->range = getNoteRange();
 
     juce::WavAudioFormat wav;
 
-    for (int i = 0; i < numNotes; ++i)
+    for (int note = set->range.lowest; note <= set->range.highest; ++note)
     {
-        std::unique_ptr<juce::MemoryMappedAudioFormatReader> reader (wav.createMemoryMappedReader (noteFile (folder, lowestNote + i)));
+        std::unique_ptr<juce::MemoryMappedAudioFormatReader> reader (wav.createMemoryMappedReader (noteFile (folder, note)));
 
         if (reader == nullptr || ! reader->mapEntireFile())
         {
-            setError ("Couldn't open rendered note " + juce::String (lowestNote + i));
+            setError ("Couldn't open rendered note " + juce::String (note));
             unloadRenderSet();
             return;
         }
 
-        set->readers[(size_t) i] = std::move (reader);
+        set->readers.push_back (std::move (reader));
     }
 
     install (std::move (set));
@@ -521,6 +535,10 @@ juce::String RenderManager::settingsSignature (Mode m) const
     for (const auto& spec : modeParameters (m))
         signature << spec.id << '=' << juce::String (settingValue (modeSettingsFor (m), spec), 3) << ';';
 
+    // A stretch key's length depends on its place in the range; a pitch key's doesn't.
+    if (m == Mode::timeStretch)
+        signature << "notes=" << noteCount << ';';
+
     return signature;
 }
 
@@ -547,8 +565,9 @@ int RenderManager::countReadyNotes (const juce::File& folder) const
     if (! folder.isDirectory())
         return 0;
 
+    const auto range = getNoteRange();
     int count = 0;
-    for (int note = lowestNote; note <= highestNote; ++note)
+    for (int note = range.lowest; note <= range.highest; ++note)
         count += noteFile (folder, note).existsAsFile() ? 1 : 0;
     return count;
 }
@@ -559,7 +578,7 @@ juce::int64 RenderManager::estimateBytes (Mode m) const
         return 0;
 
     double frames = 0.0;
-    for (const auto& t : noteTargets (m, modeSettingsFor (m)))
+    for (const auto& t : noteTargets (m, modeSettingsFor (m), getNoteRange()))
         frames += (double) source->numFrames() * (m == Mode::timeStretch ? t.stretch : 1.0);
 
     return (juce::int64) (frames * (double) source->numChannels() * 4.0);
@@ -576,6 +595,8 @@ void RenderManager::writeManifest (const juce::File& folder) const
     o->setProperty ("algorithmSettings", settingsToVar (algorithm->parameters(), algorithmSettings.count (algorithmId) ? algorithmSettings.at (algorithmId) : Settings{}));
     o->setProperty ("modeSettings", settingsToVar (modeParameters (mode), modeSettingsFor (mode)));
     o->setProperty ("rootNote", rootNote);
+    o->setProperty ("lowestNote", getNoteRange().lowest);
+    o->setProperty ("highestNote", getNoteRange().highest);
     o->setProperty ("signature", settingsSignature (mode));
 
     folder.getChildFile ("manifest.json").replaceWithText (juce::JSON::toString (juce::var (o)));
@@ -586,7 +607,8 @@ juce::var RenderManager::getState() const
 {
     auto* state = new juce::DynamicObject();
     const auto algorithm = currentAlgorithm();
-    const auto targets = noteTargets (mode, modeSettingsFor (mode));
+    const auto range = getNoteRange();
+    const auto targets = noteTargets (mode, modeSettingsFor (mode), range);
     const auto isRendering = batch != nullptr;
 
     // Sample
@@ -617,6 +639,7 @@ juce::var RenderManager::getState() const
         auto* o = new juce::DynamicObject();
         o->setProperty ("id", juce::String (a->id()));
         o->setProperty ("name", juce::String (a->name()));
+        o->setProperty ("category", juce::String (a->category()));
         o->setProperty ("description", juce::String (a->description()));
         o->setProperty ("licence", juce::String (a->licence()));
         o->setProperty ("version", a->version());
@@ -685,14 +708,26 @@ juce::var RenderManager::getState() const
     juce::String status;
     if (source == nullptr)              status = "empty";
     else if (isRendering)               status = "rendering";
-    else if (readyCount == numNotes && loadedFolder.isNotEmpty()) status = "ready";
+    else if (readyCount == range.count() && loadedFolder.isNotEmpty()) status = "ready";
     else                                status = "needsRender";
 
     state->setProperty ("status", status);
-    state->setProperty ("progress", progressSum / (double) numNotes);
+    state->setProperty ("progress", progressSum / (double) range.count());
     state->setProperty ("readyCount", readyCount);
-    state->setProperty ("totalNotes", numNotes);
+    state->setProperty ("totalNotes", range.count());
     state->setProperty ("rootNote", rootNote);
+
+    auto* noteCountSpec = new juce::DynamicObject();
+    noteCountSpec->setProperty ("id", "note_count");
+    noteCountSpec->setProperty ("name", "Range");
+    noteCountSpec->setProperty ("unit", "keys");
+    noteCountSpec->setProperty ("min", minNoteCount);
+    noteCountSpec->setProperty ("max", maxNoteCount);
+    noteCountSpec->setProperty ("default", defaultNoteCount);
+    noteCountSpec->setProperty ("step", 1);
+    noteCountSpec->setProperty ("log", false);
+    state->setProperty ("noteCountSpec", juce::var (noteCountSpec));
+    state->setProperty ("noteCount", noteCount);
     state->setProperty ("estimateBytes", estimateBytes (mode));
     state->setProperty ("diskBytes", diskBytes);
     state->setProperty ("folder", folderFor (mode).getFullPathName());
@@ -709,6 +744,7 @@ void RenderManager::saveState (juce::ValueTree& parent) const
     tree.setProperty ("algorithm", algorithmId, nullptr);
     tree.setProperty ("algorithmSettings", juce::JSON::toString (settingsMapToVar (algorithmSettings), true), nullptr);
     tree.setProperty ("modeSettings", juce::JSON::toString (settingsMapToVar (modeSettings), true), nullptr);
+    tree.setProperty ("noteCount", noteCount, nullptr);
 
     parent.removeChild (parent.getChildWithName ("Renderer"), nullptr);
     parent.appendChild (tree, nullptr);
@@ -729,6 +765,7 @@ void RenderManager::restoreState (const juce::ValueTree& parent)
 
     algorithmSettings = settingsMapFromVar (juce::JSON::parse (tree["algorithmSettings"].toString()));
     modeSettings = settingsMapFromVar (juce::JSON::parse (tree["modeSettings"].toString()));
+    noteCount = juce::jlimit (minNoteCount, maxNoteCount, (int) tree.getProperty ("noteCount", defaultNoteCount));
 
     const juce::File file (tree["sourceFile"].toString());
 

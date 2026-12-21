@@ -105,6 +105,7 @@ juce::WebBrowserComponent::Options PlethoraEditor::makeBrowserOptions()
         }))
         .withNativeFunction ("setAlgorithm", action ([this] (const Args& a) { manager.setAlgorithm (a[0].toString()); }))
         .withNativeFunction ("setSetting",   action ([this] (const Args& a) { manager.setSetting (a[0].toString(), (float) a[1]); }))
+        .withNativeFunction ("setNoteCount", action ([this] (const Args& a) { manager.setNoteCount (juce::roundToInt ((double) a[0])); }))
         .withNativeFunction ("render",       action ([this] (const Args&) { manager.startRender(); }))
         .withNativeFunction ("cancelRender", action ([this] (const Args&) { manager.cancelRender(); }))
         .withNativeFunction ("purge",        action ([this] (const Args&) { manager.purge(); }))
@@ -137,7 +138,7 @@ juce::var PlethoraEditor::activeNotes() const
 {
     juce::Array<juce::var> notes;
 
-    for (int note = plethora::lowestNote; note <= plethora::highestNote; ++note)
+    for (int note = 0; note < 128; ++note)
         if (processor.keyboardState.isNoteOnForChannels (0xffff, note))
             notes.add (note);
 
