@@ -1,0 +1,8 @@
+numpy
+scipy
+soundfile
+librosa
+audiotsm
+pyrubberband   # also needs the rubberband command-line tool on PATH (breakfastquay.com)
+matplotlib
+jupyter

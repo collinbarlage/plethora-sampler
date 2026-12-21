@@ -1,0 +1,26 @@
+# Build output
+build/
+out/
+
+# Downloaded at build time (scripts/fetch-webview2.ps1)
+external/webview2/
+
+# UI
+ui/node_modules/
+ui/dist/
+
+# Python prototype
+.venv/
+__pycache__/
+prototype/renders/
+prototype/reference/*.wav
+prototype/reference/*.aif*
+prototype/reference/*.flac
+.ipynb_checkpoints/
+
+# Editors / OS
+.vs/
+.vscode/
+*.user
+.DS_Store
+Thumbs.db
