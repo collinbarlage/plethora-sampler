@@ -22,6 +22,7 @@ PlethoraProcessor::PlethoraProcessor()
     levelParam   = state.getRawParameterValue (ParamID::level);
     attackParam  = state.getRawParameterValue (ParamID::attack);
     releaseParam = state.getRawParameterValue (ParamID::release);
+    polyParam    = state.getRawParameterValue (ParamID::poly);
 }
 
 PlethoraProcessor::~PlethoraProcessor()
@@ -49,6 +50,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PlethoraProcessor::createPar
         ParameterID { ParamID::release, 1 }, "Release",
         NormalisableRange<float> { 5.0f, 5000.0f, 0.1f, 0.3f }, 150.0f,
         AudioParameterFloatAttributes().withLabel ("ms")));
+
+    // On: every note rings out. Off (mono): each new note cuts whatever is sounding.
+    layout.add (std::make_unique<AudioParameterBool> (
+        ParameterID { ParamID::poly, 1 }, "Poly", true,
+        AudioParameterBoolAttributes().withStringFromValueFunction ([] (bool on, int) { return on ? "Poly" : "Mono"; })));
 
     return layout;
 }
@@ -159,8 +165,10 @@ void PlethoraProcessor::startVoice (int note, float velocity)
     if (reader == nullptr)
         return;
 
-    // Re-triggering a held note releases the previous one so they can overlap briefly.
-    releaseNote (note);
+    if (polyParam->load() < 0.5f)
+        cutAllVoices();      // mono: the new note replaces whatever is sounding
+    else
+        releaseNote (note);  // re-triggering a held note releases the previous one so they can overlap briefly
 
     // Free voice, or steal the oldest.
     auto* voice = &voices[0];
@@ -177,6 +185,8 @@ void PlethoraProcessor::startVoice (int note, float velocity)
     voice->increment = juce::jlimit (1.0 / maxIncrement, maxIncrement, reader->sampleRate / hostSampleRate);
     voice->velocity = velocity;
     voice->startedAt = ++voiceCounter;
+    voice->cutGain = 1.0f;
+    voice->cutStep = 0.0f;
 
     voice->envelope.setSampleRate (hostSampleRate);
     voice->envelope.setParameters ({ attackParam->load() / 1000.0f, 0.0f, 1.0f, releaseParam->load() / 1000.0f });
@@ -191,6 +201,18 @@ void PlethoraProcessor::releaseNote (int note)
         {
             v.envelope.noteOff();
             v.note = -1;   // so a later note-off for the same key doesn't release the new voice
+        }
+}
+
+void PlethoraProcessor::cutAllVoices()
+{
+    const auto step = (float) (1.0 / (cutFadeSeconds * hostSampleRate));
+
+    for (auto& v : voices)
+        if (v.active)
+        {
+            v.cutStep = juce::jmax (v.cutStep, step);
+            v.note = -1;   // its note-off must not touch the voice that replaces it
         }
 }
 
@@ -233,7 +255,17 @@ void PlethoraProcessor::renderVoice (Voice& voice, juce::AudioBuffer<float>& buf
             const auto local = voice.position - (double) first;
             const auto i0 = (int) local;
             const auto t = (float) (local - i0);
-            const auto gain = voice.envelope.getNextSample() * voice.velocity;
+            if (voice.cutStep > 0.0f)
+            {
+                voice.cutGain -= voice.cutStep;
+                if (voice.cutGain <= 0.0f)
+                {
+                    voice.active = false;
+                    break;
+                }
+            }
+
+            const auto gain = voice.envelope.getNextSample() * voice.velocity * voice.cutGain;
 
             for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
             {

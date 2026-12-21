@@ -334,16 +334,29 @@ html, body, #root {
 }
 .mode-count { -webkit-text-stroke: 0; margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0.05em; opacity: 0.7; }
 
-.algo-section { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-.algo-selector { position: relative; display: flex; align-items: stretch; gap: 8px; }
+.algo-section { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.algo-section > * { flex-shrink: 0; }
+.controls-row .section { padding-bottom: 12px; }
+/* The algorithm selector and the Output section's lever switch share one row height, so the
+   switch's centre always lines up with the selector's across the two sections. */
+.controls-row { --control-row-h: 33px; }
+.algo-selector { position: relative; display: flex; align-items: stretch; gap: 8px; height: var(--control-row-h); }
 .nudge {
   width: 34px;
   border: none;
   border-radius: 5px;
   color: #b9bcc2;
   background: linear-gradient(180deg, #34363c, #26282c);
-  box-shadow: 0 2px 0 #0e0f11;
+  box-shadow: 0 2px 0 #0e0f11, inset 0 1px 0 rgba(255,255,255,0.08);
   cursor: pointer;
+  transition: transform 40ms, box-shadow 40ms;
+}
+/* Pressed in: sinks onto its base, darkens, and takes an inner shadow, like .mode-pad.pressed. */
+.nudge:active:not(:disabled) {
+  color: #ecebe6;
+  transform: translateY(2px);
+  background: linear-gradient(180deg, #222428, #2a2c31);
+  box-shadow: 0 0 0 #0e0f11, inset 0 2px 4px rgba(0,0,0,0.7), inset 0 -1px 0 rgba(255,255,255,0.04);
 }
 .nudge:disabled { opacity: 0.35; cursor: default; }
 .algo-lcd {
@@ -403,16 +416,53 @@ html, body, #root {
 .algo-option.selected .algo-option-name { color: var(--lcd-text); text-shadow: 0 0 6px rgba(125, 242, 217, 0.5); }
 .algo-option-desc { font-family: var(--text); font-size: 11.5px; color: var(--silk-dim); letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.algo-description { font-family: var(--text); font-size: 12px; color: var(--silk-dim); letter-spacing: 0.04em; }
-.settings-knobs { display: flex; align-items: flex-start; gap: 6px; margin-top: 2px; }
+/* One line, always, so the knob row below never moves when the algorithm changes. */
+.algo-description {
+  font-family: var(--text);
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--silk-dim);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Both knob rows sit on the bottom of their sections (which share one height), so the
+   Algorithm and Output knobs always line up; Output keeps free space above its knobs. */
+.settings-knobs { display: flex; align-items: flex-start; gap: 6px; margin-top: auto; }
 .knob-divider { width: 1px; align-self: stretch; margin: 18px 10px 6px; background: rgba(185, 188, 194, 0.18); }
 
-.output-section { width: 330px; }
-.output-knobs { display: flex; justify-content: space-between; align-items: flex-start; height: 100%; padding-top: 14px; }
+.output-section { width: 330px; display: flex; flex-direction: column; }
+/* The lever art is taller than the row and overflows it evenly above and below. */
+.output-section > .toggle { flex: none; height: var(--control-row-h); }
+.output-knobs { display: flex; justify-content: space-between; align-items: flex-start; margin-top: auto; }
+
+/* --- lever switch (MONO <> POLY) --- */
+.toggle { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.toggle-label {
+  padding: 4px 6px;
+  border: none;
+  background: none;
+  color: var(--silk-dim);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: color 80ms;
+}
+.toggle-label.active { color: var(--silk); }
+.toggle-switch {
+  flex: none;
+  width: 112px;
+  height: 60px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.toggle-art { display: block; width: 100%; height: 100%; overflow: visible; }
 
 /* --- knobs --- */
 .knob { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.knob-label { font-size: 10.5px; }
+.knob-label { font-size: 10.5px; transform: translateY(-3px); } /* visual lift only: the dial doesn't move */
 .knob-dial { position: relative; flex: none; cursor: ns-resize; touch-action: none; }
 .knob-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 /* Turns around the cap's centre (set inline, it depends on the knob's lean), on its own layer. */

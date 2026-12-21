@@ -13,7 +13,8 @@ struct SinglePageBrowser final : juce::WebBrowserComponent
 /**
     Hosts the React UI (ui/) in a WebView2 browser.
 
-    - Automatable parameters (level, attack, release) go through WebSliderRelays.
+    - Automatable parameters (level, attack, release) go through WebSliderRelays;
+      the mono/poly switch through a WebToggleButtonRelay.
     - Render controls (load, mode, algorithm, settings, render, purge, open folder,
       keyboard clicks) are native functions the UI calls.
     - The render state is pushed to the UI as a "plethoraState" event whenever it
@@ -50,6 +51,7 @@ private:
     juce::WebSliderRelay levelRelay   { ParamID::level };
     juce::WebSliderRelay attackRelay  { ParamID::attack };
     juce::WebSliderRelay releaseRelay { ParamID::release };
+    juce::WebToggleButtonRelay polyRelay { ParamID::poly };
 
     SinglePageBrowser browser;
 
@@ -57,6 +59,7 @@ private:
     juce::WebSliderParameterAttachment levelAttachment;
     juce::WebSliderParameterAttachment attackAttachment;
     juce::WebSliderParameterAttachment releaseAttachment;
+    juce::WebToggleButtonParameterAttachment polyAttachment;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::String lastStateJson;

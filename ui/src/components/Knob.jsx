@@ -217,8 +217,17 @@ function useCameraLean(ref) {
   useEffect(() => {
     document.fonts?.ready.then(measure);
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [measure]);
+    // A knob can be moved by its surroundings without re-rendering (a section growing, a
+    // neighbour appearing), so re-measure whenever its section or its row changes size.
+    const el = ref.current;
+    const watched = [el?.closest('.section'), el?.closest('.knob')?.parentElement].filter(Boolean);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null;
+    watched.forEach((node) => observer?.observe(node));
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [measure, ref]);
   return lean;
 }
 

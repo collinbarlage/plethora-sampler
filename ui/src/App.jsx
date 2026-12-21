@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ParamKnob, SettingKnob } from './components/Knob.jsx';
+import { ParamToggle } from './components/ToggleSwitch.jsx';
 import Display from './components/Display.jsx';
 import Keyboard from './components/Keyboard.jsx';
 import { inPlugin } from './juce/params.js';
@@ -22,6 +23,8 @@ const RELEASE_MOCK = {
   properties: { start: 5, end: 5000, skew: 0.3, interval: 0.1, name: 'Release', label: 'ms' },
   defaultValue: 150,
 };
+
+const POLY_MOCK = { properties: { name: 'Poly' }, defaultValue: true };
 
 const formatMs = (v) => (v >= 1000 ? (v / 1000).toFixed(2) : v.toFixed(v < 10 ? 1 : 0));
 const unitMs = (v) => (v >= 1000 ? 's' : 'ms');
@@ -226,7 +229,7 @@ export default function App() {
           <div className="section algo-section">
             <div className="silkscreen section-title">ALGORITHM</div>
             <AlgorithmSelector state={state} disabled={rendering} />
-            <div className="algo-description">{algorithm.description}</div>
+            <div className="algo-description" title={algorithm.description}>{algorithm.description}</div>
             <div className="settings-knobs">
               {algorithm.params.map((spec) => (
                 <SettingKnob key={spec.id} spec={spec} value={state.algorithmSettings[spec.id]}
@@ -242,6 +245,7 @@ export default function App() {
 
           <div className="section output-section">
             <div className="silkscreen section-title">OUTPUT</div>
+            <ParamToggle paramId="poly" offLabel="MONO" onLabel="POLY" mock={POLY_MOCK} />
             <div className="output-knobs">
               <ParamKnob paramId="level" label="LEVEL" mock={LEVEL_MOCK} size={92} />
               <ParamKnob paramId="attack" label="ATTACK" mock={ATTACK_MOCK} size={92} format={formatMs} unit={unitMs} />

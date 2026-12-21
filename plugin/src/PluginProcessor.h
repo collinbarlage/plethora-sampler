@@ -10,6 +10,7 @@ namespace ParamID
     inline constexpr const char* level   = "level";
     inline constexpr const char* attack  = "attack";
     inline constexpr const char* release = "release";
+    inline constexpr const char* poly    = "poly";
 }
 
 /**
@@ -70,6 +71,8 @@ private:
         float velocity = 0.0f;
         juce::uint32 startedAt = 0;
         juce::ADSR envelope;
+        float cutGain = 1.0f;      // fades to 0 when a mono note-on cuts this voice
+        float cutStep = 0.0f;      // per-sample fade; 0 = not being cut
     };
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -80,12 +83,14 @@ private:
     void handleMidi (const juce::MidiMessage& message);
     void startVoice (int note, float velocity);
     void releaseNote (int note);
+    void cutAllVoices();
     void renderVoices (juce::AudioBuffer<float>& buffer, int startSample, int numSamples);
     void renderVoice (Voice& voice, juce::AudioBuffer<float>& buffer, int startSample, int numSamples);
 
     std::atomic<float>* levelParam   = nullptr;
     std::atomic<float>* attackParam  = nullptr;
     std::atomic<float>* releaseParam = nullptr;
+    std::atomic<float>* polyParam    = nullptr;
 
     double hostSampleRate = 44100.0;
     juce::SmoothedValue<float> levelGain;
@@ -95,6 +100,7 @@ private:
 
     static constexpr int maxChunk = 256;
     static constexpr double maxIncrement = 8.0;
+    static constexpr double cutFadeSeconds = 0.004;   // mono cut: short enough to sound instant, long enough not to click
     juce::AudioBuffer<float> scratch;
 
     // The audio thread holds this for the whole block; the message thread takes it

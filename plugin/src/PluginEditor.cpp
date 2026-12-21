@@ -47,7 +47,8 @@ PlethoraEditor::PlethoraEditor (PlethoraProcessor& p)
       browser (makeBrowserOptions()),
       levelAttachment   (*processor.state.getParameter (ParamID::level),   levelRelay,   nullptr),
       attackAttachment  (*processor.state.getParameter (ParamID::attack),  attackRelay,  nullptr),
-      releaseAttachment (*processor.state.getParameter (ParamID::release), releaseRelay, nullptr)
+      releaseAttachment (*processor.state.getParameter (ParamID::release), releaseRelay, nullptr),
+      polyAttachment    (*processor.state.getParameter (ParamID::poly),    polyRelay,    nullptr)
 {
     addAndMakeVisible (browser);
 
@@ -94,6 +95,7 @@ juce::WebBrowserComponent::Options PlethoraEditor::makeBrowserOptions()
         .withOptionsFrom (levelRelay)
         .withOptionsFrom (attackRelay)
         .withOptionsFrom (releaseRelay)
+        .withOptionsFrom (polyRelay)
         .withNativeFunction ("getState", [this] (const Args&, Completion complete)
         {
             complete (manager.getState());

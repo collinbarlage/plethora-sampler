@@ -99,3 +99,55 @@ export function useSliderParam(id, mock) {
 
   return slider;
 }
+
+/** Browser-only stand-in with the same interface as JUCE's ToggleState. */
+class MockToggleState {
+  constructor(properties, defaultValue) {
+    this.properties = { parameterIndex: -1, ...properties };
+    this.value = defaultValue;
+    this.valueChangedEvent = new Listeners();
+    this.propertiesChangedEvent = new Listeners();
+  }
+  getValue() { return this.value; }
+  setValue(v) { this.value = v; this.valueChangedEvent.callListeners(); }
+}
+
+const toggleMocks = new Map();
+
+async function getToggleState(id, mock) {
+  if (inPlugin) return (await loadJuce()).getToggleState(id);
+  if (!toggleMocks.has(id)) toggleMocks.set(id, new MockToggleState(mock.properties, mock.defaultValue));
+  return toggleMocks.get(id);
+}
+
+/**
+ * Subscribes a component to one on/off parameter (JUCE WebToggleButtonRelay).
+ * `mock` = { properties: {name}, defaultValue } is used only outside the plugin.
+ */
+export function useToggleParam(id, mock) {
+  const [toggle, setToggle] = useState(null);
+  const [, setRevision] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    let state = null;
+    let valueId;
+    const refresh = () => setRevision((r) => r + 1);
+
+    getToggleState(id, mock).then((s) => {
+      if (cancelled) return;
+      state = s;
+      valueId = s.valueChangedEvent.addListener(refresh);
+      setToggle(s);
+    });
+
+    return () => {
+      cancelled = true;
+      if (state) state.valueChangedEvent.removeListener(valueId);
+    };
+    // mock is static per parameter
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  return toggle;
+}
