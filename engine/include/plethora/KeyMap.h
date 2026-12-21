@@ -20,6 +20,7 @@ inline constexpr int rootNote         = 60;   // C3
 inline constexpr int minNoteCount     = 37;
 inline constexpr int maxNoteCount     = 88;
 inline constexpr int defaultNoteCount = 49;
+inline constexpr double defaultMaxStretch = 32.0;   // Algorithm::maxStretch() default
 
 struct NoteRange
 {
@@ -41,10 +42,11 @@ struct NoteTarget
 };
 
 /** Settings that belong to a mode rather than an algorithm (e.g. the stretch range). */
-std::vector<ParamSpec> modeParameters (Mode mode);
+std::vector<ParamSpec> modeParameters (Mode mode, double maxStretch = defaultMaxStretch);
 
 /** One target per note of the range, lowest to highest. */
-std::vector<NoteTarget> noteTargets (Mode mode, const Settings& modeSettings, NoteRange range);
+std::vector<NoteTarget> noteTargets (Mode mode, const Settings& modeSettings, NoteRange range,
+                                     double maxStretch = defaultMaxStretch);
 
 const char* modeId (Mode mode);   // "pitch" / "stretch"
 

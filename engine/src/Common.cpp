@@ -20,12 +20,15 @@ const char* modeId (Mode mode)
 }
 
 static const ParamSpec minStretchSpec { "min_stretch", "Shortest", "x", 0.25f, 4.0f,  1.0f, 0.01f, true };
-static const ParamSpec maxStretchSpec { "max_stretch", "Longest",  "x", 1.0f,  32.0f, 8.0f, 0.01f, true };
+static ParamSpec maxStretchSpec (double maxStretch)
+{
+    return { "max_stretch", "Longest", "x", 1.0f, (float) std::max (1.0, maxStretch), 8.0f, 0.01f, true };
+}
 
-std::vector<ParamSpec> modeParameters (Mode mode)
+std::vector<ParamSpec> modeParameters (Mode mode, double maxStretch)
 {
     if (mode == Mode::timeStretch)
-        return { maxStretchSpec, minStretchSpec };
+        return { maxStretchSpec (maxStretch), minStretchSpec };
 
     return {};
 }
@@ -53,12 +56,12 @@ NoteRange noteRange (int noteCount)
     return r;
 }
 
-std::vector<NoteTarget> noteTargets (Mode mode, const Settings& modeSettings, NoteRange range)
+std::vector<NoteTarget> noteTargets (Mode mode, const Settings& modeSettings, NoteRange range, double maxStretch)
 {
     std::vector<NoteTarget> targets;
     targets.reserve ((size_t) range.count());
 
-    const auto longest  = (double) settingValue (modeSettings, maxStretchSpec);
+    const auto longest  = (double) settingValue (modeSettings, maxStretchSpec (maxStretch));
     const auto shortest = std::min ((double) settingValue (modeSettings, minStretchSpec), longest);
 
     for (int note = range.lowest; note <= range.highest; ++note)

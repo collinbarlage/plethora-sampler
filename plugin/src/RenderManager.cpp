@@ -21,6 +21,15 @@ namespace
         o->setProperty ("default", spec.defaultValue);
         o->setProperty ("step", spec.step);
         o->setProperty ("log", spec.logarithmic);
+
+        if (! spec.choices.empty())
+        {
+            juce::Array<juce::var> labels;
+            for (const auto& label : spec.choices)
+                labels.add (juce::String (label));
+            o->setProperty ("choices", labels);
+        }
+
         return juce::var (o);
     }
 
@@ -254,7 +263,7 @@ void RenderManager::setSetting (const juce::String& settingId, float value)
         }
     }
 
-    for (const auto& spec : modeParameters (mode))
+    for (const auto& spec : modeParameters (mode, currentAlgorithm()->maxStretch()))
     {
         if (spec.id == key)
         {
@@ -294,7 +303,7 @@ void RenderManager::startRender()
     newBatch->folder = folder;
 
     const auto algorithm = currentAlgorithm();
-    const auto targets = noteTargets (mode, modeSettingsFor (mode), getNoteRange());
+    const auto targets = noteTargets (mode, modeSettingsFor (mode), getNoteRange(), algorithm->maxStretch());
     const auto settings = algorithmSettingsFor (algorithmId);
 
     // Count first so `remaining` is right before any job can finish.
@@ -532,7 +541,7 @@ juce::String RenderManager::settingsSignature (Mode m) const
     for (const auto& spec : algorithm->parameters())
         signature << spec.id << '=' << juce::String (settingValue (algoValues, spec), 3) << ';';
 
-    for (const auto& spec : modeParameters (m))
+    for (const auto& spec : modeParameters (m, currentAlgorithm()->maxStretch()))
         signature << spec.id << '=' << juce::String (settingValue (modeSettingsFor (m), spec), 3) << ';';
 
     // A stretch key's length depends on its place in the range; a pitch key's doesn't.
@@ -578,7 +587,7 @@ juce::int64 RenderManager::estimateBytes (Mode m) const
         return 0;
 
     double frames = 0.0;
-    for (const auto& t : noteTargets (m, modeSettingsFor (m), getNoteRange()))
+    for (const auto& t : noteTargets (m, modeSettingsFor (m), getNoteRange(), currentAlgorithm()->maxStretch()))
         frames += (double) source->numFrames() * (m == Mode::timeStretch ? t.stretch : 1.0);
 
     return (juce::int64) (frames * (double) source->numChannels() * 4.0);
@@ -593,7 +602,7 @@ void RenderManager::writeManifest (const juce::File& folder) const
     o->setProperty ("algorithm", juce::String (algorithm->id()));
     o->setProperty ("algorithmVersion", algorithm->version());
     o->setProperty ("algorithmSettings", settingsToVar (algorithm->parameters(), algorithmSettings.count (algorithmId) ? algorithmSettings.at (algorithmId) : Settings{}));
-    o->setProperty ("modeSettings", settingsToVar (modeParameters (mode), modeSettingsFor (mode)));
+    o->setProperty ("modeSettings", settingsToVar (modeParameters (mode, currentAlgorithm()->maxStretch()), modeSettingsFor (mode)));
     o->setProperty ("rootNote", rootNote);
     o->setProperty ("lowestNote", getNoteRange().lowest);
     o->setProperty ("highestNote", getNoteRange().highest);
@@ -608,7 +617,7 @@ juce::var RenderManager::getState() const
     auto* state = new juce::DynamicObject();
     const auto algorithm = currentAlgorithm();
     const auto range = getNoteRange();
-    const auto targets = noteTargets (mode, modeSettingsFor (mode), range);
+    const auto targets = noteTargets (mode, modeSettingsFor (mode), range, algorithm->maxStretch());
     const auto isRendering = batch != nullptr;
 
     // Sample
@@ -653,7 +662,7 @@ juce::var RenderManager::getState() const
     }
 
     juce::Array<juce::var> modeParams;
-    for (const auto& spec : modeParameters (mode))
+    for (const auto& spec : modeParameters (mode, currentAlgorithm()->maxStretch()))
         modeParams.add (specToVar (spec));
 
     const auto algoIt = algorithmSettings.find (algorithmId);
@@ -663,7 +672,7 @@ juce::var RenderManager::getState() const
     state->setProperty ("algorithms", algorithms);
     state->setProperty ("algorithmSettings", settingsToVar (algorithm->parameters(), algoIt != algorithmSettings.end() ? algoIt->second : Settings{}));
     state->setProperty ("modeParams", modeParams);
-    state->setProperty ("modeSettings", settingsToVar (modeParameters (mode), modeSettingsFor (mode)));
+    state->setProperty ("modeSettings", settingsToVar (modeParameters (mode, currentAlgorithm()->maxStretch()), modeSettingsFor (mode)));
 
     // Notes
     juce::Array<juce::var> notes;

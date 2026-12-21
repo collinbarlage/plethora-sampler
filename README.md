@@ -10,12 +10,18 @@ caches the results as WAV files, and plays them back instantly.
   phase-gradient heap integration, transient-preserving PV, PaulStretch, harmonic-percussive hybrid,
   Signalsmith Stretch, Bungee, SoundTouch, Rubber Band.
 
-Status: **two algorithms, full render-then-play workflow.**
+Status: **full render-then-play workflow; the algorithms so far:**
 
 | Algorithm | Family | Settings |
 |---|---|---|
 | WSOLA | Time-domain | Grain, Search |
+| SoundTouch | Time-domain | Sequence, Seek, Overlap (the LGPL-2.1 library many DJ apps use; WSOLA-style, pitch via its own rate transposer) |
+| Cyclic | Time-domain | Cycle, Crossfade (vintage-sampler style: fixed cycles, no splice matching) |
 | Phase Vocoder | Frequency-domain | Window, Lock (0 % = classic phase vocoder, 100 % = Laroche–Dolson identity phase locking) |
+| PGHI | Frequency-domain | Window, Floor (bins quieter than this below the loudest get random phase; raise it for a breathier, noisier sound) |
+| Paulstretch | Frequency-domain | Window (long frames with random phases: ambient washes and drones; *Longest* goes up to ×128) |
+| Sinusoidal Model | Frequency-domain | Window, Partials, Floor, Noise (McAulay–Quatieri partial tracking plus an SMS noise layer; pitch shifts scale the partials directly, no resampling) |
+| Rubber Band R3 | Frequency-domain | Window (Standard/Short), Formants (Shifted/Preserved, pitch mode), Stereo (Apart/Together): the Rubber Band Library's "finer" engine, GPL-2.0-or-later. Settings with named positions are switch knobs |
 
 
 ## Quickstart
@@ -32,7 +38,8 @@ To rebuild for testing:
 2. Pick **PITCH** or **STRETCH**, an **algorithm**, and its settings.
 3. **RENDER** builds 37 notes, C2–C5, in the background:
    - Pitch: C3 is the original; each key is a semitone (−12 … +24); every note has the source's length.
-   - Stretch: every key has the source's pitch; the lowest key is the longest (*Longest*, default ×8),
+   - Stretch: every key has the source's pitch; the lowest key is the longest (*Longest*, default ×8,
+     up to ×32, or more for algorithms made for it),
      the highest the shortest (*Shortest*, default ×1), spaced on a log scale.
 4. When all 37 exist, the instrument becomes **PLAYABLE**: MIDI notes play the renders (memory-mapped,
    so the audio thread never computes anything). Click the on-screen keys to audition.
@@ -56,12 +63,15 @@ stretch renders add up fast (37 notes, the longest at up to ×32).
 Implement `plethora::Algorithm` (`engine/include/plethora/Algorithm.h`) in `engine/src/algorithms/<id>/`,
 add it to `engine/src/Registry.cpp` and `engine/CMakeLists.txt`. Its `parameters()` become knobs in the UI
 automatically, and its `category()` picks the section of the algorithm menu it appears in
-(`Time-domain` or `Frequency-domain`; any other name adds a new section); bump `version()` whenever its output changes so old renders are not reused.
+(`Time-domain` or `Frequency-domain`; any other name adds a new section), and `maxStretch()` can raise the
+*Longest* limit above ×32; bump `version()` whenever its output changes so old renders are not reused.
 
 ## Repository layout
 
 ```
 external/JUCE/     JUCE 9 (git submodule)
+external/soundtouch/  SoundTouch 2.4.1 (git submodule, LGPL-2.1)
+external/rubberband/  Rubber Band Library 4.0.0 (git submodule, GPL-2.0-or-later, built with its single-file build)
 external/webview2/ WebView2 SDK, downloaded by scripts/fetch-webview2.ps1 (not committed)
 plugin/            JUCE plugin: processor, editor (WebView host)
 engine/            render engine and algorithm interface (no JUCE dependency)
@@ -160,3 +170,11 @@ is good for side-by-side spectrograms).
 AGPLv3 (see [LICENSE.md](LICENSE.md)), as required by JUCE's open-source licence. Wrapped libraries keep
 their own licences (GPL, LGPL, MIT, MPL), all compatible with AGPLv3. A closed-source or commercial release
 would need a commercial JUCE licence.
+
+
+## TODO:
+
+- Cut self option (monophonic sound)
+- grey out UI when unrendered (all blue becomes gray) (keyboard becomes greyed out)
+- knob look ? less metalic and shiny?
+- remove high frequency artifacts when pitch shifing things lower

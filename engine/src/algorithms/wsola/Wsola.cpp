@@ -1,6 +1,6 @@
 #include "Wsola.h"
 
-#include <plethora/Resampler.h>
+#include "../../PitchByStretch.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,27 +38,8 @@ AudioData Wsola::render (const AudioData& input, const RenderRequest& request, c
     if (request.mode == Mode::timeStretch)
         return stretch (input, request.stretchFactor, windowMs, toleranceMs, progress);
 
-    // Pitch shift: stretch by the pitch ratio, then play it back that much faster.
-    const auto ratio = std::pow (2.0, request.semitones / 12.0);
-
-    if (std::abs (request.semitones) < 1.0e-9)
-        return input;
-
-    auto stretched = stretch (input, ratio, windowMs, toleranceMs, progress, 0.0, 0.85);
-
-    if (stretched.channels.empty())
-        return {};   // cancelled
-
-    AudioData output;
-    output.sampleRate = input.sampleRate;
-
-    for (const auto& channel : stretched.channels)
-        output.channels.push_back (resample (channel, ratio, input.numFrames()));
-
-    if (progress)
-        progress (1.0);
-
-    return output;
+    return pitchShiftByStretching (input, request.semitones, progress,
+                                   [&] (double ratio, const ProgressCallback& p) { return stretch (input, ratio, windowMs, toleranceMs, p); });
 }
 
 AudioData Wsola::stretch (const AudioData& input, double factor, double windowMs, double toleranceMs,

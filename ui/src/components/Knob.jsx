@@ -15,7 +15,8 @@ export function decimalsFor(step) {
  */
 export function KnobControl({
   label, normalised, valueText, unit, size = 150, disabled = false,
-  onGestureStart, onChange, onGestureEnd, onReset, onTypeValue, editValue,
+  onGestureStart, onChange, onGestureEnd, onReset, onTypeValue, editValue, parseValue = parseFloat,
+  wheelStep = null, // normalised change per wheel tick; switches pass one full position
 }) {
   const drag = useRef(null);
   const [editing, setEditing] = useState(false);
@@ -46,7 +47,7 @@ export function KnobControl({
 
   const onWheel = (e) => {
     if (disabled) return;
-    const step = (e.shiftKey ? 0.002 : 0.01) * Math.sign(-e.deltaY);
+    const step = (wheelStep ?? (e.shiftKey ? 0.002 : 0.01)) * Math.sign(-e.deltaY);
     onGestureStart?.();
     onChange(clamp(normalised + step));
     onGestureEnd?.();
@@ -54,8 +55,8 @@ export function KnobControl({
 
   const commitTyped = (text) => {
     setEditing(false);
-    const value = parseFloat(text);
-    if (!Number.isNaN(value)) onTypeValue?.(value);
+    const value = parseValue(text);
+    if (value !== null && !Number.isNaN(value)) onTypeValue?.(value);
   };
 
   // LEDs 0..lastLit are on; the next one catches a little spill from its neighbour.
@@ -218,19 +219,30 @@ export function SettingKnob({ spec, value, onCommit, size = 92, disabled }) {
     setLocal(pending.current);
   };
 
+  // Switch settings (spec.choices) click between named positions and show the name.
+  const choices = spec.choices?.length ? spec.choices : null;
+  const text = choices ? choices[Math.round(shown)] ?? '' : shown.toFixed(decimalsFor(spec.step));
+  const parseChoice = (typed) => {
+    const t = typed.trim().toLowerCase();
+    const i = choices.findIndex((c) => c.toLowerCase().startsWith(t));
+    return t && i >= 0 ? i : parseFloat(typed);
+  };
+
   return (
     <KnobControl
       label={spec.name}
       size={size}
       disabled={disabled}
       normalised={Math.min(1, Math.max(0, specToNorm(spec, shown)))}
-      valueText={shown.toFixed(decimalsFor(spec.step))}
-      unit={spec.unit}
-      editValue={shown.toFixed(decimalsFor(spec.step))}
+      valueText={text}
+      unit={choices ? '' : spec.unit}
+      editValue={text}
+      parseValue={choices ? parseChoice : undefined}
+      wheelStep={choices ? 1 / Math.max(1, choices.length - 1) : null}
       onChange={change}
       onGestureEnd={() => pending.current !== null && commit(pending.current)}
       onReset={() => commit(spec.default)}
-      onTypeValue={(v) => commit(Math.min(spec.max, Math.max(spec.min, v)))}
+      onTypeValue={(v) => commit(Math.min(spec.max, Math.max(spec.min, choices ? Math.round(v) : v)))}
     />
   );
 }

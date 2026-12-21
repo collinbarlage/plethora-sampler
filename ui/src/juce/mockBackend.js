@@ -37,6 +37,31 @@ const ALGORITHMS = [
     ],
   },
   {
+    id: 'soundtouch',
+    name: 'SoundTouch',
+    category: 'Time-domain',
+    description: 'The DJ-software library (WSOLA-style). Sequence = chunk length, Seek = join search, Overlap = crossfade.',
+    licence: 'LGPL-2.1',
+    version: 1,
+    params: [
+      { id: 'sequence_ms', name: 'Sequence', unit: 'ms', min: 20, max: 250, default: 90, step: 1, log: true },
+      { id: 'seek_ms', name: 'Seek', unit: 'ms', min: 5, max: 60, default: 20, step: 1, log: false },
+      { id: 'overlap_ms', name: 'Overlap', unit: 'ms', min: 1, max: 40, default: 8, step: 1, log: false },
+    ],
+  },
+  {
+    id: 'cyclic',
+    name: 'Cyclic',
+    category: 'Time-domain',
+    description: 'Vintage-sampler style: fixed cycles, no matching. Metallic buzz on short cycles, stutter on long.',
+    licence: 'AGPL-3.0-only',
+    version: 1,
+    params: [
+      { id: 'cycle_ms', name: 'Cycle', unit: 'ms', min: 5, max: 500, default: 60, step: 0.1, log: true },
+      { id: 'crossfade', name: 'Crossfade', unit: '%', min: 0, max: 100, default: 20, step: 1, log: false },
+    ],
+  },
+  {
     id: 'phase_vocoder',
     name: 'Phase Vocoder',
     category: 'Frequency-domain',
@@ -46,6 +71,57 @@ const ALGORITHMS = [
     params: [
       { id: 'window_ms', name: 'Window', unit: 'ms', min: 10, max: 250, default: 80, step: 0.1, log: true },
       { id: 'phase_lock', name: 'Lock', unit: '%', min: 0, max: 100, default: 100, step: 1, log: false },
+    ],
+  },
+  {
+    id: 'pghi',
+    name: 'PGHI',
+    category: 'Frequency-domain',
+    description: 'Phase-gradient heap integration. Clean, coherent stretches with sharper transients than a phase vocoder.',
+    licence: 'AGPL-3.0-only',
+    version: 1,
+    params: [
+      { id: 'window_ms', name: 'Window', unit: 'ms', min: 10, max: 250, default: 80, step: 0.1, log: true },
+      { id: 'tolerance_db', name: 'Floor', unit: 'dB', min: -120, max: -40, default: -100, step: 1, log: false },
+    ],
+  },
+  {
+    id: 'paulstretch',
+    name: 'Paulstretch',
+    category: 'Frequency-domain',
+    description: 'Random-phase FFT smear for extreme stretches. Turns anything into an ambient drone.',
+    licence: 'AGPL-3.0-only',
+    version: 1,
+    maxStretch: 128, // Algorithm::maxStretch(); the plugin itself only sends the resulting modeParams
+    params: [
+      { id: 'window_ms', name: 'Window', unit: 'ms', min: 20, max: 2000, default: 250, step: 1, log: true },
+    ],
+  },
+  {
+    id: 'sinusoidal',
+    name: 'Sinusoidal Model',
+    category: 'Frequency-domain',
+    description: 'Tracks partials and resynthesises them, plus a noise layer (SMS). Pure on tonal sounds, watery on noise.',
+    licence: 'AGPL-3.0-only',
+    version: 1,
+    params: [
+      { id: 'window_ms', name: 'Window', unit: 'ms', min: 20, max: 200, default: 60, step: 0.1, log: true },
+      { id: 'max_partials', name: 'Partials', unit: '', min: 4, max: 200, default: 60, step: 1, log: true },
+      { id: 'floor_db', name: 'Floor', unit: 'dB', min: -100, max: -30, default: -70, step: 0.1, log: false },
+      { id: 'noise_pct', name: 'Noise', unit: '%', min: 0, max: 100, default: 100, step: 1, log: false },
+    ],
+  },
+  {
+    id: 'rubberband_r3',
+    name: 'Rubber Band R3',
+    category: 'Frequency-domain',
+    description: 'Rubber Band Library, finer engine. Multi-resolution phase vocoder: clean and natural. Formants apply to pitch mode.',
+    licence: 'GPL-2.0-or-later',
+    version: 1,
+    params: [
+      { id: 'window', name: 'Window', unit: '', min: 0, max: 1, default: 0, step: 1, log: false, choices: ['Standard', 'Short'] },
+      { id: 'formants', name: 'Formants', unit: '', min: 0, max: 1, default: 0, step: 1, log: false, choices: ['Shifted', 'Preserved'] },
+      { id: 'stereo', name: 'Stereo', unit: '', min: 0, max: 1, default: 0, step: 1, log: false, choices: ['Apart', 'Together'] },
     ],
   },
 ];
@@ -77,7 +153,7 @@ export function createMockBackend() {
 
   // Like the plugin: the range is part of a stretch render's settings, not a pitch render's.
   const key = (mode = s.mode) =>
-    JSON.stringify([mode, s.algorithm, s.algorithmSettings[s.algorithm], s.modeSettings[mode],
+    JSON.stringify([mode, s.algorithm, s.algorithmSettings[s.algorithm], modeSettings(mode),
                     mode === 'stretch' ? s.noteCount : null]);
 
   const readyIn = (mode) => {
@@ -85,8 +161,17 @@ export function createMockBackend() {
     return targets(mode).filter((t) => done.has(t.note)).length;
   };
 
+  // Like the plugin: the Longest knob's limit comes from the algorithm; stored values are clamped on use.
+  const maxStretch = () => ALGORITHMS.find((a) => a.id === s.algorithm)?.maxStretch ?? 32;
+  const modeParams = (mode) => (mode === 'stretch'
+    ? MODE_PARAMS.stretch.map((p) => (p.id === 'max_stretch' ? { ...p, max: maxStretch() } : p))
+    : []);
+  const modeSettings = (mode) => (mode === 'stretch'
+    ? { ...s.modeSettings.stretch, max_stretch: Math.min(s.modeSettings.stretch.max_stretch, maxStretch()) }
+    : {});
+
   const targets = (mode = s.mode) => {
-    const ms = s.modeSettings.stretch;
+    const ms = modeSettings('stretch');
     const longest = ms.max_stretch;
     const shortest = Math.min(ms.min_stretch, longest);
     const { lowest, highest } = noteRange(s.noteCount);
@@ -135,8 +220,8 @@ export function createMockBackend() {
       algorithm: s.algorithm,
       algorithms: ALGORITHMS,
       algorithmSettings: s.algorithmSettings[s.algorithm],
-      modeParams: MODE_PARAMS[s.mode],
-      modeSettings: s.modeSettings[s.mode],
+      modeParams: modeParams(s.mode),
+      modeSettings: modeSettings(s.mode),
       notes,
       modeReady: { pitch: readyIn('pitch'), stretch: readyIn('stretch') },
       status: !s.sample ? 'empty' : r ? 'rendering' : readyCount === notes.length ? 'ready' : 'needsRender',

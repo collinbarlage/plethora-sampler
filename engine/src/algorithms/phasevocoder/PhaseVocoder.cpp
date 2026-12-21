@@ -2,7 +2,7 @@
 
 #include "../../dsp/Fft.h"
 
-#include <plethora/Resampler.h>
+#include "../../PitchByStretch.h"
 
 #include <algorithm>
 #include <cmath>
@@ -78,26 +78,8 @@ AudioData PhaseVocoder::render (const AudioData& input, const RenderRequest& req
     if (request.mode == Mode::timeStretch)
         return stretch (input, request.stretchFactor, windowMs, lock, progress);
 
-    // Pitch shift: stretch by the pitch ratio, then play it back that much faster.
-    if (std::abs (request.semitones) < 1.0e-9)
-        return input;
-
-    const auto ratio = std::pow (2.0, request.semitones / 12.0);
-    auto stretched = stretch (input, ratio, windowMs, lock, progress, 0.0, 0.85);
-
-    if (stretched.channels.empty())
-        return {};   // cancelled
-
-    AudioData output;
-    output.sampleRate = input.sampleRate;
-
-    for (const auto& channel : stretched.channels)
-        output.channels.push_back (resample (channel, ratio, input.numFrames()));
-
-    if (progress)
-        progress (1.0);
-
-    return output;
+    return pitchShiftByStretching (input, request.semitones, progress,
+                                   [&] (double ratio, const ProgressCallback& p) { return stretch (input, ratio, windowMs, lock, p); });
 }
 
 AudioData PhaseVocoder::stretch (const AudioData& input, double factor, double windowMs, double lock,
