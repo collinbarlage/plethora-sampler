@@ -17,6 +17,7 @@
   --panel-edge: #0d0e10;
   --silk: #ecebe6;                /* white silkscreen */
   --silk-dim: #a3a4a2;
+  --silk-line: #8a8b88;           /* section outlines and their title plates */
   --accent: #ff2a1f;               /* classic red LED */
   --accent-glow: rgba(255, 42, 31, 0.75);
   --led-off: #3a1412;
@@ -119,17 +120,25 @@ html, body, #root {
 .row { display: flex; gap: 20px; }
 .section {
   position: relative;
-  border: 1px solid rgba(236, 235, 230, 0.26);
+  border: 1px solid var(--silk-line);
   border-radius: 8px;
   padding: 22px 18px 16px;
 }
+/* Title plate: a solid rounded label in the outline's colour, sitting on the outline so the
+   line runs straight into it, with the lettering cut out in the panel colour. */
 .section-title {
   position: absolute;
-  top: -8px;
+  top: -1px;
   left: 16px;
-  padding: 0 8px;
-  background: var(--panel);
-  color: var(--silk-dim);
+  transform: translateY(calc(-50% + 0.5px));
+  height: 17px;
+  display: flex;
+  align-items: center;
+  padding: 0 9px 0 10px;
+  border-radius: 4px;
+  background: var(--silk-line);
+  color: var(--panel);
+  -webkit-text-stroke: 0.3px currentColor;
   white-space: nowrap;
 }
 
