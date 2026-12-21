@@ -32,7 +32,7 @@ public:
     std::string id() const override          { return "rubberband_r3"; }
     std::string name() const override        { return "Rubber Band R3"; }
     std::string category() const override    { return "Frequency-domain"; }
-    std::string description() const override { return "Rubber Band Library, finer engine. Multi-resolution phase vocoder: clean and natural. Formants apply to pitch mode."; }
+    std::string description() const override { return "Multi-resolution phase vocoder: clean and natural. Formants apply to pitch mode."; }
     int version() const override             { return 1; }
     std::string licence() const override     { return "GPL-2.0-or-later"; }
     bool supports (Mode) const override      { return true; }
